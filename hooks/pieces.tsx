@@ -34,16 +34,16 @@ export const drawPill = (ui: Ui, { key, label, isOn, isTicked, count, onPress }:
   return (
     <Button key={key} label={label.name} plain onPress={() => void onPress()}>
       <Box
-        gap="xs"
-        alignItems="center"
         paddingX="sm"
         borderStyle="round"
         borderColor="promptBorder"
         backgroundColor={isOn ? 'promptBorder' : undefined}
       >
-        {isTicked ? <Text color={COLORS[label.color].hex}>✓</Text> : drawMark(ui, label)}
-        <Text dimColor={!isOn}>{label.name}</Text>
-        {count !== undefined && <Text dimColor>{count}</Text>}
+        <Text size="footnote" dimColor={!isOn}>
+          {isTicked ? <Text color={COLORS[label.color].hex}>✓</Text> : drawMark(ui, label)}{' '}
+          {label.name}
+          {count !== undefined && <Text dimColor> {count}</Text>}
+        </Text>
       </Box>
     </Button>
   )
@@ -65,7 +65,7 @@ export const drawAction = (ui: Ui, { key, label, text = label, isStrong, onPress
   return (
     <Button key={key} label={label} plain onPress={() => void onPress()}>
       <Box paddingX="xs">
-        <Text dimColor={!isStrong} weight={isStrong ? 'semibold' : undefined}>
+        <Text size="footnote" dimColor={!isStrong} weight={isStrong ? 'semibold' : undefined}>
           {text}
         </Text>
       </Box>
@@ -82,7 +82,7 @@ export const drawChoice = (ui: Ui, { key, label, text, color, isOn, onPress }: C
   return (
     <Button key={key} label={label} plain onPress={() => void onPress()}>
       <Box paddingX="xs" backgroundColor={isOn ? 'promptBorder' : undefined}>
-        <Text color={color} size="heading">
+        <Text color={color}>
           {text}
         </Text>
       </Box>

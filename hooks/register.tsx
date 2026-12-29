@@ -264,7 +264,7 @@ function drawEditor(
     })
 
   return (
-    <Box flexDirection="column" gap="sm">
+    <Box flexDirection="column" gap="xs">
       <Box gap="sm" alignItems="center" justifyContent="space-between">
         <Box gap="xs" flexWrap="wrap" alignItems="center" flexShrink={1}>
           {labels.map(one =>
@@ -286,7 +286,9 @@ function drawEditor(
       </Box>
 
       {label === undefined && labels.length > 0 && (
-        <Text dimColor>Pick a label to change its color, its emoji or its name.</Text>
+        <Text size="footnote" dimColor>
+          Pick a label to change its color, its emoji or its name.
+        </Text>
       )}
       {label !== undefined && (
         <Box gap="xs" flexWrap="wrap" alignItems="center">
@@ -486,7 +488,7 @@ export const register: Register = on => {
     }
 
     return (
-      <Box flexDirection="column" gap="sm">
+      <Box flexDirection="column" gap="xs">
         <Box gap="sm" alignItems="center" justifyContent="space-between">
           {drawField($, ui, own.id, labels, pickingNow)}
           <Box gap="xs" alignItems="center">
@@ -535,7 +537,7 @@ export const register: Register = on => {
     }
     if (editingNow.at === 'pane') {
       return (
-        <Box flexDirection="column" gap="md">
+        <Box flexDirection="column" gap="sm">
           {drawEditor($, ui, labels, editingNow)}
           <Box>
             {drawAction(ui, {
@@ -561,7 +563,7 @@ export const register: Register = on => {
       row.isArchived ? { text: 'Archived', color: 'inactive' } : STATES[row.state ?? 'idle']
 
     return (
-      <Box flexDirection="column" gap="md">
+      <Box flexDirection="column" gap="sm">
         <Input
           key="search"
           placeholder="Search sessions by title"
@@ -615,7 +617,7 @@ export const register: Register = on => {
             )
 
             return (
-              <Box key={`row-${row.id}`} flexDirection="column" gap="sm">
+              <Box key={`row-${row.id}`} flexDirection="column" gap="xs">
                 <Box gap="sm" alignItems="center" justifyContent="space-between">
                   <Box flexDirection="column" flexShrink={1}>
                     {link === undefined || isHere ? (
