@@ -1,6 +1,6 @@
 {
   "name": "session-labels",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Linear-style labels for your Claude Code desktop sessions: badges above the prompt, a pane to find any session by label, colored marks in the sidebar",
   "author": {
     "name": "Charles Raimbault",

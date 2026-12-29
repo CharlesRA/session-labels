@@ -42,10 +42,10 @@ export type PaneView = {
   tab: 'labeled' | 'all'
   search: string
   filter: string[]
-  isEditing: boolean
-  editedId: string | null
-  isDeleting: boolean
 }
+
+/** Where the label editor is open, and the label it changes. */
+export type Editing = { at: 'band' | 'pane' | null; labelId: string | null; isDeleting: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -55,6 +55,7 @@ declare module 'claude-code' {
       listed: { sessions: AppSession[]; at: number } | null
       picking: Picking
       view: PaneView
+      editing: Editing
     }
   }
 }

@@ -23,6 +23,19 @@ const EMOJI =
 /** The first emoji of a text, whole: a flag, a skin tone or a joined one is several characters. */
 export const firstEmoji = (text: string): string | undefined => EMOJI.exec(text)?.[0]
 
+/** What the name field of a label holds: its emoji, if any, then its name. */
+export const labelText = ({ emoji, name }: Label): string => (emoji === undefined ? name : `${emoji} ${name}`)
+
+/** The reverse of `labelText`: an emoji at the start is the label's, the rest is its name. */
+export const parseLabelText = (text: string): { emoji: string | undefined; name: string } => {
+  const typed = text.trim()
+  const emoji = firstEmoji(typed)
+
+  return emoji !== undefined && typed.startsWith(emoji)
+    ? { emoji, name: typed.slice(emoji.length).trim() }
+    : { emoji: undefined, name: typed }
+}
+
 /** What stands for the labels at the head of a title. */
 export const marksOf = (labels: readonly Label[]): string =>
   labels.map(label => label.emoji ?? COLORS[label.color].dot).join('')

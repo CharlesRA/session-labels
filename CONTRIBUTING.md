@@ -34,7 +34,8 @@ when its version changes.
 | `hooks/labels.ts` | What labels are: names, colors, marks, filters. Pure functions, no call to the app |
 | `hooks/board.ts` | The storage, and the sessions of the app |
 | `hooks/register.tsx` | The band, the pane, the commands and Claude's tool |
-| `types/index.d.ts` | The shapes the three share |
+| `hooks/pieces.tsx` | How a label, an action and a color look |
+| `types/index.d.ts` | The shapes they share |
 
 ## Good habits here
 

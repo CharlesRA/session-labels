@@ -4,9 +4,11 @@ import {
   ago,
   bareTitle,
   firstEmoji,
+  labelText,
   marksOf,
   nextColor,
   openCommand,
+  parseLabelText,
   parseNames,
   sessionRows,
   withEditedLabel,
@@ -42,6 +44,14 @@ test('an emoji made of several characters is taken whole', () => {
   expect(firstEmoji('👍🏽')).toBe('👍🏽')
   expect(firstEmoji('🇫🇷')).toBe('🇫🇷')
   expect(firstEmoji('no emoji')).toBe(undefined)
+})
+
+test('the name field holds the emoji of a label before its name', () => {
+  expect(labelText(bug)).toBe('🐛 Bug')
+  expect(labelText(review)).toBe('Review')
+  expect(parseLabelText(' 🚀  Launch day ')).toEqual({ emoji: '🚀', name: 'Launch day' })
+  expect(parseLabelText('Launch 🚀')).toEqual({ emoji: undefined, name: 'Launch 🚀' })
+  expect(parseLabelText('🚀')).toEqual({ emoji: '🚀', name: '' })
 })
 
 test('names are split on spaces, on commas, or kept whole when a label has them', () => {

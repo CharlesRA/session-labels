@@ -192,7 +192,7 @@ test('/label creates the labels, sets them and marks the title', async ($, on) =
   expect(titles()[0]).toBe('Catppuccin theme')
 })
 
-test('the band shows the labels, and its list ticks or creates one', async ($, on) => {
+test('the band shows the labels, and its list ticks one', async ($, on) => {
   const { titles } = app(on, { stored: { labels: [review, bug] } })
   await start($)
   await run($, 'label', 'review')
@@ -202,16 +202,52 @@ test('the band shows the labels, and its list ticks or creates one', async ($, o
   expect(await ui.find({ key: 'own-b' })).toBe(undefined)
 
   await ui.press({ key: 'picker' })
+  expect((await ui.find({ key: 'toggle-r' }))?.text).toContain('✓')
   await ui.press({ key: 'toggle-b' })
-  expect((await ui.find({ key: 'own-b' }))?.text).toContain('Bug')
+  expect((await ui.find({ key: 'toggle-b' }))?.text).toContain('✓')
   expect(titles()[0]).toBe('🟣🔴 Catppuccin theme')
 
   await ui.press({ key: 'toggle-r' })
+  await ui.press({ key: 'picker' })
   expect(await ui.find({ key: 'own-r' })).toBe(undefined)
+  expect(await ui.find({ key: 'own-b' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a label created in the band offers its colors at once', async ($, on) => {
+  const { titles } = app(on, { stored: { labels: [review] } })
+  await start($)
+  const ui = await mountBand($)
+  await ui.press({ key: 'picker' })
 
   const field = await ui.find({ type: 'Input' })
   await ui.input({ key: field?.key ?? '', text: 'Personal' })
-  expect(await ui.find({ type: 'Button', text: /Personal/ })).toBeDefined()
+  expect(titles()[0]).toBe('🔴 Catppuccin theme')
+
+  await ui.press({ key: 'color-blue' })
+  expect(titles()[0]).toBe('🔵 Catppuccin theme')
+
+  await ui.press({ key: 'done' })
+  expect((await ui.find({ type: 'Button', text: /Personal/ }))?.text).toContain('✓')
+  await ui.unmount()
+})
+
+test('the color of a label can be changed from the band', async ($, on) => {
+  const { titles } = app(on, { stored: { labels: [review, bug] } })
+  await start($)
+  await run($, 'label', 'review')
+  const ui = await mountBand($)
+  await ui.press({ key: 'picker' })
+  await ui.press({ key: 'edit' })
+  expect(await ui.find({ key: 'color-blue' })).toBe(undefined)
+
+  await ui.press({ key: 'edit-r' })
+  await ui.press({ key: 'color-blue' })
+  expect(titles()[0]).toBe('🔵 Catppuccin theme')
+
+  await ui.press({ key: 'done' })
+  await ui.press({ key: 'picker' })
+  expect(await ui.find({ key: 'own-r' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -298,10 +334,14 @@ test('the pane renames, recolors and deletes a label everywhere', async ($, on) 
   await ui.press({ key: 'emoji-🚀' })
   expect(titles()[1]).toBe('🚀 Task detail')
 
-  await ui.input({ key: 'emoji-r', text: 'the 👩‍💻 one' })
-  expect(titles()[1]).toBe('👩‍💻 Task detail')
+  await ui.press({ key: 'emoji-🚀' })
+  expect(titles()[1]).toBe('🟢 Task detail')
 
-  await ui.press({ key: 'emoji-none' })
+  await ui.input({ key: 'name-r', text: '👩‍💻 Pairing' })
+  expect(titles()[1]).toBe('👩‍💻 Task detail')
+  expect((await ui.find({ key: 'name-r' }))?.props.value).toBe('👩‍💻 Pairing')
+
+  await ui.input({ key: 'name-r', text: 'Pairing' })
   expect(titles()[1]).toBe('🟢 Task detail')
 
   await ui.press({ key: 'delete' })
@@ -322,6 +362,7 @@ test('the marks can be turned off, which cleans the titles', async ($, on) => {
   const ui = await mountPane($)
 
   expect(titles()[0]).toBe('👀 Catppuccin theme')
+  await ui.press({ key: 'edit' })
   await ui.press({ key: 'dots' })
   expect(titles()[0]).toBe('Catppuccin theme')
   await ui.press({ key: 'dots' })

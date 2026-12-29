@@ -42,7 +42,18 @@ nothing in the terminal.
   <img src="docs/band-light.png" width="720" alt="The labels of a session above the message box, with the list open">
 </picture>
 
-Press **+ Label**, then tick a label or type a new name to create one.
+Press **+ Label**, then tick a label or type a new name to create one. A new label offers its
+colors right away.
+
+To change a label later, press **Edit**, then the label:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/edit-dark.png">
+  <img src="docs/edit-light.png" width="720" alt="The label editor: name, color and emoji">
+</picture>
+
+- Press a color or an emoji. Press the same emoji again to go back to the dot.
+- For any other emoji, type it before the name: `🎯 Launch`.
 
 ### In the pane
 
@@ -52,13 +63,8 @@ Type `/labels`, or press **+ Label** then **All sessions**.
   archived. The last active come first.
 - Press labels to filter. With several, only the sessions that carry all of them stay.
 - Press **+** on a row to label that session without opening it.
-- **Marks in titles** turns the dots and emojis off if you like your titles bare.
-- **Edit labels** renames, recolors or deletes a label, or gives it an emoji:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/edit-dark.png">
-  <img src="docs/edit-light.png" width="540" alt="The label editor: name, color and emoji">
-</picture>
+- **Edit labels** opens the same editor. **Marks in titles**, there, turns the dots and emojis off
+  if you like your titles bare.
 
 ### With a command
 
@@ -84,7 +90,7 @@ Claude uses the plugin's own tool, `label_session`. It is told to label only whe
   catch up at the end of a turn.
 - **Windows and Linux** are supported in the code but were only tried on macOS.
   [Tell me](https://github.com/CharlesRA/session-labels/issues) if something is off.
-- **Uninstalling** leaves the marks in the titles: turn off **Marks in titles** first.
+- **Uninstalling** leaves the marks in the titles: turn off **Marks in titles** first, in **Edit labels**.
 - **Labels belong to the marketplace** you installed the plugin from. Installing it from another
   one starts from an empty list.
 

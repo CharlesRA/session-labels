@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- A calmer look: labels are pills, full when they are set and outlined when they are not, and
+  everything you can do is plain text.
+- Change the color, the emoji or the name of a label from above the message box, with **Edit**.
+- A new label offers its colors as soon as you create it.
+- One editor for the message box and the pane. Type any emoji before the name to use it.
+- **Marks in titles** is now in **Edit labels**.
+
 ## 1.0.0
 
 - Label any session from the pane, not only the one you are in.

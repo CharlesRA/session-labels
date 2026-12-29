@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { ElementTable, EngineInterface, Register, Timer } from 'claude-code'
+import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AppSession, Label, PaneView, Picking } from '../types'
+import type { AppSession, Editing, Label, PaneView, Picking } from '../types'
 import {
   EMPTY,
   deleteLabel,
@@ -20,29 +20,26 @@ import {
   EMOJIS,
   ago,
   findByName,
-  firstEmoji,
+  labelText,
   names,
   openCommand,
+  parseLabelText,
   parseNames,
   pick,
   search,
   sessionRows,
   toggle,
 } from './labels'
+import { drawAction, drawChoice, drawMark, drawPill } from './pieces'
+import type { Ui } from './pieces'
 
 const PANE = 'session-labels'
 const TOOL = 'mcp__session-labels__label_session'
 const NO_APP = 'Labels need the Claude desktop app, which did not answer.'
 const MAX_ROWS = 50
 const CLOSED: Picking = { at: null, sessionId: null, query: '', round: 0 }
-const VIEW: PaneView = {
-  tab: 'labeled',
-  search: '',
-  filter: [],
-  isEditing: false,
-  editedId: null,
-  isDeleting: false,
-}
+const VIEW: PaneView = { tab: 'labeled', search: '', filter: [] }
+const NOT_EDITING: Editing = { at: null, labelId: null, isDeleting: false }
 
 const STATES = {
   needs_input: { text: 'Needs you', color: 'warning' },
@@ -58,8 +55,7 @@ const self = atom({ plugin: 'session-labels', key: 'self' } as const, null)
 const listed = atom({ plugin: 'session-labels', key: 'listed' } as const, null)
 const picking = atom({ plugin: 'session-labels', key: 'picking' } as const, CLOSED)
 const view = atom({ plugin: 'session-labels', key: 'view' } as const, VIEW)
-
-type Ui = ElementTable<'desktop' | 'mobile' | 'vscode'>
+const editing = atom({ plugin: 'session-labels', key: 'editing' } as const, NOT_EDITING)
 
 /** Runs work nobody waits for: a failure only goes to the debug log. */
 async function inBackground($: EngineInterface, work: () => Promise<unknown>): Promise<boolean> {
@@ -169,67 +165,191 @@ async function toggleByName($: EngineInterface, sessionId: string, name: string)
 const asNames = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter(one => typeof one === 'string') : []
 
-const markOf = ({ Text }: Ui, label: Label, isOn = false) =>
-  isOn ? (
-    <Text color={COLORS[label.color].hex}>✓</Text>
-  ) : label.emoji === undefined ? (
-    <Text color={COLORS[label.color].hex}>●</Text>
-  ) : (
-    <Text>{label.emoji}</Text>
-  )
-
 const setPicking = ($: EngineInterface, at: Picking['at'], sessionId: string | null) =>
   update($, picking, now => ({ at, sessionId, query: '', round: now.round + 1 }))
 
-/** The field that finds or creates a label, and the labels to tick for one session. */
-function drawPicker(
+const setEditing = ($: EngineInterface, change: Partial<Editing>) =>
+  update($, editing, () => ({ ...NOT_EDITING, ...change }))
+
+/** The field that finds or creates a label. */
+function drawField(
+  $: EngineInterface,
+  { Input }: Ui,
+  sessionId: string,
+  labels: readonly Label[],
+  { at, round }: Picking,
+) {
+  return (
+    <Input
+      key={`query-${round}`}
+      placeholder="Find or create a label"
+      submitLabel="Add"
+      autoFocus
+      onInput={value => update($, picking, now => ({ ...now, query: value }))}
+      onSubmit={name => submitName($, sessionId, labels, at, name)}
+    />
+  )
+}
+
+/** Ticks or unticks the label typed. A new one is created, then offers its colors. */
+function submitName(
+  $: EngineInterface,
+  sessionId: string,
+  labels: readonly Label[],
+  at: Picking['at'],
+  name: string,
+): Promise<void> {
+  return attempt($, async () => {
+    if (name.trim() === '') {
+      return
+    }
+    const isNew = findByName(labels, name) === undefined
+    const held = await toggleByName($, sessionId, name)
+    // A new round draws a new, empty field.
+    await update($, picking, now => ({ ...now, query: '', round: now.round + 1 }))
+
+    if (isNew) {
+      await setEditing($, { at, labelId: findByName(held, name)?.id ?? null })
+    }
+  })
+}
+
+/** The labels to tick for one session, those that match what is typed. */
+function drawChecklist(
   $: EngineInterface,
   ui: Ui,
   sessionId: string,
   labels: readonly Label[],
   own: readonly Label[],
-  { query, round }: Picking,
+  { at, query }: Picking,
 ) {
-  const { Box, Button, Input } = ui
+  const { Box } = ui
   const canCreate = query.trim() !== '' && findByName(labels, query) === undefined
-  const submit = (name: string) =>
+
+  return (
+    <Box gap="xs" flexWrap="wrap" alignItems="center">
+      {search(labels, query).map(label =>
+        drawPill(ui, {
+          key: `toggle-${label.id}`,
+          label,
+          isOn: own.includes(label),
+          isTicked: own.includes(label),
+          onPress: () => attempt($, () => relabel($, sessionId, ids => toggle(ids, label.id))),
+        }),
+      )}
+      {canCreate &&
+        drawAction(ui, {
+          key: 'create',
+          label: `Create “${query.trim()}”`,
+          isStrong: true,
+          onPress: () => submitName($, sessionId, labels, at, query),
+        })}
+    </Box>
+  )
+}
+
+/** Pick a label, then its color, its emoji or its name. */
+function drawEditor(
+  $: EngineInterface,
+  ui: Ui,
+  labels: readonly Label[],
+  { at, labelId, isDeleting }: Editing,
+) {
+  const { Box, Input, Text } = ui
+  const label = labels.find(one => one.id === labelId)
+  const save = (id: string, change: Partial<Omit<Label, 'id'>>) =>
     attempt($, async () => {
-      if (name.trim() !== '') {
-        await toggleByName($, sessionId, name)
-        // A new round draws a new, empty field.
-        await update($, picking, now => ({ ...now, query: '', round: now.round + 1 }))
-      }
+      await editLabel($, id, change)
+      await loadSessions($)
     })
 
   return (
     <Box flexDirection="column" gap="sm">
-      <Input
-        key={`query-${round}`}
-        placeholder="Find or create a label"
-        submitLabel="Add"
-        autoFocus
-        onInput={value => update($, picking, now => ({ ...now, query: value }))}
-        onSubmit={submit}
-      />
-      <Box gap="xs" flexWrap="wrap">
-        {search(labels, query).map(label => (
-          <Button
-            key={`toggle-${label.id}`}
-            label={label.name}
-            onPress={() => attempt($, () => relabel($, sessionId, ids => toggle(ids, label.id)))}
-          >
-            {markOf(ui, label, own.includes(label))} {label.name}
-          </Button>
-        ))}
-        {canCreate && (
-          <Button
-            key="create"
-            label={`Create “${query.trim()}”`}
-            variant="primary"
-            onPress={() => submit(query)}
-          />
-        )}
+      <Box gap="sm" alignItems="center" justifyContent="space-between">
+        <Box gap="xs" flexWrap="wrap" alignItems="center" flexShrink={1}>
+          {labels.map(one =>
+            drawPill(ui, {
+              key: `edit-${one.id}`,
+              label: one,
+              isOn: one.id === labelId,
+              onPress: () => setEditing($, { at, labelId: one.id }),
+            }),
+          )}
+          {labels.length === 0 && <Text dimColor>No labels left.</Text>}
+        </Box>
+        {drawAction(ui, {
+          key: 'done',
+          label: 'Done',
+          isStrong: true,
+          onPress: () => setEditing($, NOT_EDITING),
+        })}
       </Box>
+
+      {label === undefined && labels.length > 0 && (
+        <Text dimColor>Pick a label to change its color, its emoji or its name.</Text>
+      )}
+      {label !== undefined && (
+        <Box gap="xs" flexWrap="wrap" alignItems="center">
+          {COLOR_NAMES.map(color =>
+            drawChoice(ui, {
+              key: `color-${color}`,
+              label: COLORS[color].name,
+              text: '●',
+              color: COLORS[color].hex,
+              isOn: color === label.color,
+              onPress: () => save(label.id, { color }),
+            }),
+          )}
+          <Text color="promptBorder">│</Text>
+          {EMOJIS.map(emoji =>
+            drawChoice(ui, {
+              key: `emoji-${emoji}`,
+              label: emoji,
+              text: emoji,
+              isOn: emoji === label.emoji,
+              onPress: () =>
+                save(label.id, { emoji: emoji === label.emoji ? undefined : emoji }),
+            }),
+          )}
+        </Box>
+      )}
+      {label !== undefined && (
+        <Box gap="sm" alignItems="center" justifyContent="space-between">
+          <Input
+            key={`name-${label.id}`}
+            value={labelText(label)}
+            placeholder="An emoji if you like, then a name"
+            submitLabel="Rename"
+            onSubmit={text => save(label.id, parseLabelText(text))}
+          />
+          {isDeleting ? (
+            <Box gap="xs" alignItems="center">
+              {drawAction(ui, {
+                key: 'delete-confirm',
+                label: `Delete “${label.name}” from every session`,
+                isStrong: true,
+                onPress: () =>
+                  attempt($, async () => {
+                    await deleteLabel($, label.id)
+                    await setEditing($, { at })
+                    await loadSessions($)
+                  }),
+              })}
+              {drawAction(ui, {
+                key: 'delete-cancel',
+                label: 'Cancel',
+                onPress: () => setEditing($, { at, labelId }),
+              })}
+            </Box>
+          ) : (
+            drawAction(ui, {
+              key: 'delete',
+              label: 'Delete…',
+              onPress: () => setEditing($, { at, labelId, isDeleting: true }),
+            })
+          )}
+        </Box>
+      )}
     </Box>
   )
 }
@@ -341,32 +461,55 @@ export const register: Register = on => {
     }
 
     const ui = $.ui.resolve(e)
-    const { Box, Button } = ui
+    const { Box } = ui
     const { labels, sessions } = await read($, board)
-    const now = await read($, picking)
-    const isOpen = now.at === 'band'
+    const pickingNow = await read($, picking)
+    const editingNow = await read($, editing)
     const held = pick(labels, sessions.find(session => session.id === own.id)?.labelIds ?? [])
-    const flip = () => setPicking($, isOpen ? null : 'band', own.id)
+    const open = async () => {
+      await setEditing($, NOT_EDITING)
+      await setPicking($, 'band', own.id)
+    }
+
+    if (pickingNow.at !== 'band') {
+      return (
+        <Box gap="xs" flexWrap="wrap" alignItems="center">
+          {held.map(label =>
+            drawPill(ui, { key: `own-${label.id}`, label, isOn: true, onPress: open }),
+          )}
+          {drawAction(ui, { key: 'picker', label: '+ Label', onPress: open })}
+        </Box>
+      )
+    }
+    if (editingNow.at === 'band') {
+      return drawEditor($, ui, labels, editingNow)
+    }
 
     return (
       <Box flexDirection="column" gap="sm">
-        <Box gap="xs" flexWrap="wrap" alignItems="center">
-          {held.map(label => (
-            <Button key={`own-${label.id}`} label={label.name} onPress={flip}>
-              {markOf(ui, label)} {label.name}
-            </Button>
-          ))}
-          <Button key="picker" label={isOpen ? 'Done' : '+ Label'} dimColor onPress={flip} />
-          {isOpen && (
-            <Button
-              key="all"
-              label="All sessions"
-              dimColor
-              onPress={() => attempt($, () => openPane($))}
-            />
-          )}
+        <Box gap="sm" alignItems="center" justifyContent="space-between">
+          {drawField($, ui, own.id, labels, pickingNow)}
+          <Box gap="xs" alignItems="center">
+            {labels.length > 0 &&
+              drawAction(ui, {
+                key: 'edit',
+                label: 'Edit',
+                onPress: () => setEditing($, { at: 'band' }),
+              })}
+            {drawAction(ui, {
+              key: 'all',
+              label: 'All sessions',
+              onPress: () => attempt($, () => openPane($)),
+            })}
+            {drawAction(ui, {
+              key: 'picker',
+              label: 'Done',
+              isStrong: true,
+              onPress: () => setPicking($, null, null),
+            })}
+          </Box>
         </Box>
-        {isOpen && drawPicker($, ui, own.id, labels, held, now)}
+        {drawChecklist($, ui, own.id, labels, held, pickingNow)}
       </Box>
     )
   })
@@ -382,6 +525,7 @@ export const register: Register = on => {
     const known = await read($, listed)
     const own = await read($, self)
     const pickingNow = await read($, picking)
+    const editingNow = await read($, editing)
     const now = await read($, view)
     const { labels, hasDots } = shared
     const setView = (change: Partial<PaneView>) => update($, view, held => ({ ...held, ...change }))
@@ -389,45 +533,30 @@ export const register: Register = on => {
     if (known === null) {
       return <Text dimColor>Loading the sessions…</Text>
     }
+    if (editingNow.at === 'pane') {
+      return (
+        <Box flexDirection="column" gap="md">
+          {drawEditor($, ui, labels, editingNow)}
+          <Box>
+            {drawAction(ui, {
+              key: 'dots',
+              label: hasDots ? 'Marks in titles: on' : 'Marks in titles: off',
+              onPress: () =>
+                attempt($, async () => {
+                  await setHasDots($, !hasDots)
+                  await loadSessions($)
+                }),
+            })}
+          </Box>
+        </Box>
+      )
+    }
 
     const filter = pick(labels, now.filter).map(label => label.id)
     const rowsOf = (change: Partial<PaneView>) =>
       sessionRows(shared, known.sessions, { ...now, filter, ...change })
     const rows = rowsOf({})
     const labeled = rowsOf({ tab: 'labeled', filter: [], search: '' })
-    const edited = labels.find(label => label.id === now.editedId)
-
-    if (now.isEditing) {
-      return (
-        <Box flexDirection="column" gap="md">
-          <Box gap="sm" alignItems="center" justifyContent="space-between">
-            <Text dimColor>
-              {labels.length === 0 ? 'No labels left.' : 'Pick a label to change it.'}
-            </Text>
-            <Button
-              key="done"
-              label="Done"
-              variant="primary"
-              onPress={() => setView({ isEditing: false, editedId: null, isDeleting: false })}
-            />
-          </Box>
-          <Box gap="xs" flexWrap="wrap">
-            {labels.map(label => (
-              <Button
-                key={`edit-${label.id}`}
-                label={label.name}
-                dimColor={edited !== undefined && edited.id !== label.id}
-                onPress={() => setView({ editedId: label.id, isDeleting: false })}
-              >
-                {markOf(ui, label)} {label.name}
-              </Button>
-            ))}
-          </Box>
-          {edited !== undefined && drawEditor($, ui, edited, now.isDeleting)}
-        </Box>
-      )
-    }
-
     const status = (row: AppSession) =>
       row.isArchived ? { text: 'Archived', color: 'inactive' } : STATES[row.state ?? 'idle']
 
@@ -436,37 +565,34 @@ export const register: Register = on => {
         <Input
           key="search"
           placeholder="Search sessions by title"
+          submitLabel="Search"
           onInput={value => setView({ search: value })}
           onSubmit={value => setView({ search: value })}
         />
 
         <Box gap="xs" flexWrap="wrap" alignItems="center">
-          <Button
-            key="tab-labeled"
-            label="Labeled"
-            dimColor={now.tab !== 'labeled'}
-            onPress={() => setView({ tab: 'labeled' })}
-          />
-          <Button
-            key="tab-all"
-            label="All"
-            dimColor={now.tab !== 'all'}
-            onPress={() => setView({ tab: 'all' })}
-          />
-        </Box>
-
-        <Box gap="xs" flexWrap="wrap" alignItems="center">
-          {labels.map(label => (
-            <Button
-              key={`filter-${label.id}`}
-              label={label.name}
-              dimColor={filter.length > 0 && !filter.includes(label.id)}
-              onPress={() => setView({ filter: toggle(filter, label.id) })}
-            >
-              {markOf(ui, label, filter.includes(label.id))} {label.name}{' '}
-              <Text dimColor>{labeled.filter(row => row.labels.includes(label)).length}</Text>
-            </Button>
-          ))}
+          {drawAction(ui, {
+            key: 'tab-labeled',
+            label: 'Labeled',
+            isStrong: now.tab === 'labeled',
+            onPress: () => setView({ tab: 'labeled' }),
+          })}
+          {drawAction(ui, {
+            key: 'tab-all',
+            label: 'All',
+            isStrong: now.tab === 'all',
+            onPress: () => setView({ tab: 'all' }),
+          })}
+          {labels.length > 0 && <Text color="promptBorder">│</Text>}
+          {labels.map(label =>
+            drawPill(ui, {
+              key: `filter-${label.id}`,
+              label,
+              isOn: filter.includes(label.id),
+              count: labeled.filter(row => row.labels.includes(label)).length,
+              onPress: () => setView({ filter: toggle(filter, label.id) }),
+            }),
+          )}
         </Box>
 
         {rows.length === 0 && (
@@ -482,22 +608,27 @@ export const register: Register = on => {
             const { link } = row
             const isHere = row.id === own?.id
             const isPicking = pickingNow.at === 'pane' && pickingNow.sessionId === row.id
+            const title = (
+              <Text weight="medium" wrap="truncate-end">
+                {row.title}
+              </Text>
+            )
 
             return (
-              <Box key={`row-${row.id}`} flexDirection="column" gap="xs">
+              <Box key={`row-${row.id}`} flexDirection="column" gap="sm">
                 <Box gap="sm" alignItems="center" justifyContent="space-between">
                   <Box flexDirection="column" flexShrink={1}>
                     {link === undefined || isHere ? (
-                      <Text weight="medium" wrap="truncate-end">
-                        {row.title}
-                      </Text>
+                      title
                     ) : (
                       <Button
                         key={`open-${row.id}`}
                         label={row.title}
                         plain
                         onPress={() => openSession($, link)}
-                      />
+                      >
+                        <Box>{title}</Box>
+                      </Button>
                     )}
                     <Text size="footnote" dimColor>
                       <Text color={status(row).color}>{status(row).text}</Text>
@@ -506,21 +637,21 @@ export const register: Register = on => {
                       {row.labels.map(label => (
                         <Text>
                           {'  '}
-                          {markOf(ui, label)} {label.name}
+                          {drawMark(ui, label)} {label.name}
                         </Text>
                       ))}
                     </Text>
                   </Box>
-                  <Button
-                    key={`label-${row.id}`}
-                    label={isPicking ? 'Done' : `Label “${row.title}”`}
-                    dimColor
-                    onPress={() => setPicking($, isPicking ? null : 'pane', row.id)}
-                  >
-                    {isPicking ? 'Done' : '+'}
-                  </Button>
+                  {drawAction(ui, {
+                    key: `label-${row.id}`,
+                    label: isPicking ? 'Done' : `Label “${row.title}”`,
+                    text: isPicking ? 'Done' : '+',
+                    isStrong: isPicking,
+                    onPress: () => setPicking($, isPicking ? null : 'pane', row.id),
+                  })}
                 </Box>
-                {isPicking && drawPicker($, ui, row.id, labels, row.labels, pickingNow)}
+                {isPicking && drawField($, ui, row.id, labels, pickingNow)}
+                {isPicking && drawChecklist($, ui, row.id, labels, row.labels, pickingNow)}
               </Box>
             )
           })}
@@ -531,107 +662,16 @@ export const register: Register = on => {
           )}
         </Box>
 
-        <Box gap="xs" flexWrap="wrap">
-          {labels.length > 0 && (
-            <Button
-              key="edit"
-              label="Edit labels"
-              dimColor
-              onPress={() => setView({ isEditing: true, editedId: null, isDeleting: false })}
-            />
-          )}
-          <Button
-            key="dots"
-            label={hasDots ? 'Marks in titles: on' : 'Marks in titles: off'}
-            dimColor
-            onPress={() =>
-              attempt($, async () => {
-                await setHasDots($, !hasDots)
-                await loadSessions($)
-              })
-            }
-          />
-        </Box>
+        {labels.length > 0 && (
+          <Box>
+            {drawAction(ui, {
+              key: 'edit',
+              label: 'Edit labels',
+              onPress: () => setEditing($, { at: 'pane' }),
+            })}
+          </Box>
+        )}
       </Box>
     )
   })
-}
-
-/** The name, the color, the emoji and the end of one label. */
-function drawEditor($: EngineInterface, ui: Ui, label: Label, isDeleting: boolean) {
-  const { Box, Button, Input, Text } = ui
-  const setView = (change: Partial<PaneView>) => update($, view, now => ({ ...now, ...change }))
-  const save = (change: Partial<Omit<Label, 'id'>>) =>
-    attempt($, async () => {
-      await editLabel($, label.id, change)
-      await loadSessions($)
-    })
-
-  return (
-    <Box flexDirection="column" gap="sm">
-      <Input
-        key={`name-${label.id}`}
-        label="Name"
-        value={label.name}
-        submitLabel="Rename"
-        onSubmit={name => save({ name })}
-      />
-      <Box gap="xs" flexWrap="wrap">
-        {COLOR_NAMES.map(color => (
-          <Button
-            key={`color-${color}`}
-            label={COLORS[color].name}
-            dimColor={color !== label.color}
-            onPress={() => save({ color })}
-          >
-            <Text color={COLORS[color].hex}>{color === label.color ? '✓' : '●'}</Text>{' '}
-            {COLORS[color].name}
-          </Button>
-        ))}
-      </Box>
-      <Box gap="xs" flexWrap="wrap">
-        <Button
-          key="emoji-none"
-          label="Dot"
-          dimColor={label.emoji !== undefined}
-          onPress={() => save({ emoji: undefined })}
-        />
-        {EMOJIS.map(emoji => (
-          <Button
-            key={`emoji-${emoji}`}
-            label={emoji}
-            dimColor={emoji !== label.emoji}
-            onPress={() => save({ emoji })}
-          />
-        ))}
-      </Box>
-      <Input
-        key={`emoji-${label.id}`}
-        label="Emoji"
-        placeholder="Any other emoji"
-        submitLabel="Use"
-        onSubmit={text => save({ emoji: firstEmoji(text) ?? label.emoji })}
-      />
-      <Box gap="xs">
-        {isDeleting ? (
-          <Button
-            key="delete-confirm"
-            label={`Delete “${label.name}” from every session`}
-            onPress={() =>
-              attempt($, async () => {
-                await deleteLabel($, label.id)
-                await setView({ editedId: null, isDeleting: false })
-                await loadSessions($)
-              })
-            }
-          />
-        ) : (
-          <Button key="delete" label="Delete…" dimColor onPress={() => setView({ isDeleting: true })} />
-        )}
-        {isDeleting && (
-          <Button key="delete-cancel" label="Cancel" dimColor onPress={() => setView({ isDeleting: false })} />
-        )}
-      </Box>
-    </Box>
-  )
 }
