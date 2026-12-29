@@ -94,6 +94,19 @@ Claude uses the plugin's own tool, `label_session`. It is told to label only whe
 - **Labels belong to the marketplace** you installed the plugin from. Installing it from another
   one starts from an empty list.
 
+## What it can access
+
+- **Your list of sessions**, through the app's own session tools: their title, state, last activity
+  and link. It never asks for their messages.
+- **Session titles**, which it changes to add or remove the marks. Turn **Marks in titles** off to
+  stop that.
+- **One command**, run when you press a session in the pane: your system's own opener (`open`,
+  `xdg-open` or `rundll32`) with the link of that session.
+- **One file** in `~/.claude/plugins/store`, where the labels are kept.
+- **One tool for Claude**, `label_session`, which adds, removes and lists labels.
+
+It makes no network request, reads none of your project's files and starts no model call.
+
 ## Contributing
 
 Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). What changed in
