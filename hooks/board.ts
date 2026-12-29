@@ -1,14 +1,14 @@
 import { atom, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { AppSession, Board, Label, LabelColor, LabeledSession } from '../types'
-import { bareTitle, findByName, pick, titleWithDots, withNewLabel, withRenamedLabel } from './labels'
+import type { AppSession, Board, Label, LabeledSession, SessionState } from '../types'
+import { bareTitle, findByName, marksOf, pick, withEditedLabel, withMarks, withNewLabel } from './labels'
 
 export const EMPTY: Board = { labels: [], sessions: [], hasDots: true }
 
 const board = atom({ plugin: 'session-labels', key: 'board' } as const, EMPTY)
 const self = atom({ plugin: 'session-labels', key: 'self' } as const, null)
-const appSessions = atom({ plugin: 'session-labels', key: 'appSessions' } as const, [])
+const listed = atom({ plugin: 'session-labels', key: 'listed' } as const, null)
 
 // The store: one key for the labels, one per labeled session, so that two sessions
 // that change their own labels at the same time never write the same key.
@@ -21,8 +21,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const asLabels = (value: unknown): Label[] => (Array.isArray(value) ? (value as Label[]) : [])
 
-const asSession = (value: unknown): LabeledSession | undefined =>
+const asLabeled = (value: unknown): LabeledSession | undefined =>
   isRecord(value) && Array.isArray(value.labelIds) ? (value as LabeledSession) : undefined
+
+const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 async function loadBoard($: EngineInterface): Promise<Board> {
   const keys = (await $.store.keys()).filter(key => key.startsWith(SESSION))
@@ -30,7 +32,7 @@ async function loadBoard($: EngineInterface): Promise<Board> {
 
   return {
     labels: asLabels(await $.store.get(LABELS)),
-    sessions: sessions.map(asSession).filter(session => session !== undefined),
+    sessions: sessions.map(asLabeled).filter(session => session !== undefined),
     hasDots: (await $.store.get(HAS_DOTS)) !== false,
   }
 }
@@ -39,7 +41,7 @@ async function loadBoard($: EngineInterface): Promise<Board> {
 export async function refresh($: EngineInterface): Promise<Board> {
   const next = await loadBoard($)
 
-  return update($, board, now => (JSON.stringify(now) === JSON.stringify(next) ? now : next))
+  return update($, board, now => (isSame(now, next) ? now : next))
 }
 
 /** Changes one key; starts over when another session wrote it in between. */
@@ -52,7 +54,7 @@ async function edit(
     const { value, version } = await $.store.get(key, { isVersioned: true })
     const next = change(value)
 
-    if (next === undefined && value === undefined) {
+    if (isSame(next, value)) {
       return
     }
 
@@ -65,10 +67,10 @@ async function edit(
       return
     }
   }
-  throw new Error(`session-labels: ${key} is busy`)
+  throw new Error(`${key} is busy`)
 }
 
-// The desktop app's own tools. A session outside the app has none: each call then answers undefined.
+/** Calls one of the desktop app's own tools: undefined when it refuses, or outside the app. */
 async function callApp(
   $: EngineInterface,
   tool: string,
@@ -104,163 +106,184 @@ const parsed = (texts: string[] | undefined): unknown => {
   return undefined
 }
 
-const asAppSession = (value: unknown): AppSession | undefined =>
-  isRecord(value) && typeof value.sessionId === 'string' && typeof value.title === 'string'
-    ? {
-        id: value.sessionId,
-        title: value.title,
-        isArchived: value.isArchived === true,
-        ...(typeof value.link === 'string' ? { link: value.link } : {}),
-      }
-    : undefined
-
-/** This session as the app knows it; where the app does not answer, by its Claude Code id and its folder. */
-export async function loadSelf($: EngineInterface): Promise<AppSession> {
-  const known = asAppSession(parsed(await callApp($, 'get_session', { session_id: 'self' })))
-  const session = known ?? {
-    id: await $.session.id(),
-    title: (await $.session.cwd()).split('/').pop() ?? '',
-    isArchived: false,
+const asAppSession = (value: unknown): AppSession | undefined => {
+  if (!isRecord(value) || typeof value.sessionId !== 'string' || typeof value.title !== 'string') {
+    return undefined
   }
-  await update($, self, now => (JSON.stringify(now) === JSON.stringify(session) ? now : session))
+
+  const lastActivityAt = Date.parse(String(value.lastActivityAt))
+
+  return {
+    id: value.sessionId,
+    title: value.title,
+    isArchived: value.isArchived === true,
+    ...(typeof value.link === 'string' && { link: value.link }),
+    ...(typeof value.state === 'string' && { state: value.state as SessionState }),
+    ...(!Number.isNaN(lastActivityAt) && { lastActivityAt }),
+  }
+}
+
+async function loadSession($: EngineInterface, id: string): Promise<AppSession | undefined> {
+  return asAppSession(parsed(await callApp($, 'get_session', { session_id: id })))
+}
+
+/** This session, or undefined when the app does not answer. */
+export async function loadSelf($: EngineInterface): Promise<AppSession | undefined> {
+  const session = await loadSession($, 'self')
+
+  if (session !== undefined) {
+    await update($, self, now => (isSame(now, session) ? now : session))
+  }
 
   return session
 }
 
-/** This session, then the others; `list_sessions` leaves this one out. */
-export async function loadAppSessions($: EngineInterface): Promise<AppSession[]> {
+/** Every session of the app: `list_sessions` leaves this one out, and the oldest past its limit. */
+export async function loadSessions($: EngineInterface): Promise<void> {
   const own = await loadSelf($)
-  const listed = parsed(await callApp($, 'list_sessions', { include_archived: true, limit: 200 }))
-  const others = (Array.isArray(listed) ? listed : [])
+
+  if (own === undefined) {
+    return
+  }
+
+  const rows = parsed(await callApp($, 'list_sessions', { include_archived: true, limit: 200 }))
+  const recent = (Array.isArray(rows) ? rows : [])
     .map(asAppSession)
     .filter(session => session !== undefined)
-  const sessions = [own, ...others]
-  await update($, appSessions, () => sessions)
-
-  return sessions
-}
-
-/** Puts the dots of its labels at the head of each session's title, or takes them off. */
-async function syncTitles(
-  $: EngineInterface,
-  sessions: readonly AppSession[],
-  { labels, sessions: labeled, hasDots }: Board,
-): Promise<void> {
-  for (const session of sessions) {
-    const ids = labeled.find(one => one.id === session.id)?.labelIds ?? []
-    const title = titleWithDots(session.title, hasDots ? pick(labels, ids) : [])
-
-    // Only the app names its sessions: one from a terminal has no link.
-    if (session.link !== undefined && title !== session.title) {
-      await callApp($, 'set_session_title', { session_id: session.id, title })
-    }
-  }
-}
-
-async function syncLabeledTitles($: EngineInterface, ids: readonly string[]): Promise<void> {
-  const sessions = await loadAppSessions($)
-  const now = await refresh($)
-  await syncTitles(
-    $,
-    sessions.filter(session => ids.includes(session.id) && !session.isArchived),
-    now,
+  const known = new Set([own.id, ...recent.map(session => session.id)])
+  const { sessions: labeled } = await refresh($)
+  const missing = labeled.filter(session => !known.has(session.id))
+  const older = await Promise.all(missing.map(session => loadSession($, session.id)))
+  const sessions = [own, ...recent, ...older.filter(session => session !== undefined)]
+  const at = await $.clock.now()
+  // Redraws for what changed, or for the ages once a minute.
+  await update($, listed, now =>
+    now !== null && at - now.at < 60_000 && isSame(now.sessions, sessions) ? now : { sessions, at },
   )
-  await loadAppSessions($)
 }
 
-export async function setOwnLabels(
+/**
+ * Changes the labels of a session and brings its title in line: with `ids => ids`, only the title.
+ * Answers the labels the session then has.
+ */
+export async function setLabels(
   $: EngineInterface,
+  sessionId: string,
   change: (ids: string[]) => string[],
 ): Promise<Label[]> {
-  const own = await loadSelf($)
-  await edit($, `${SESSION}${own.id}`, value => {
-    const labelIds = change(asSession(value)?.labelIds ?? [])
+  const session = await loadSession($, sessionId)
 
-    return labelIds.length === 0
+  if (session === undefined) {
+    throw new Error(`the app does not know the session ${sessionId}`)
+  }
+
+  const { labels, hasDots } = await refresh($)
+  const key = `${SESSION}${session.id}`
+  const next = { own: [] as Label[], marks: '', oldMarks: '', title: '' }
+  await edit($, key, value => {
+    const held = asLabeled(value)
+    next.own = pick(labels, change(held?.labelIds ?? []))
+    next.marks = hasDots ? marksOf(next.own) : ''
+    next.oldMarks = held?.marks ?? ''
+    next.title = bareTitle(session.title, held?.marks)
+
+    return next.own.length === 0
       ? undefined
-      : { id: own.id, title: bareTitle(own.title), link: own.link, labelIds }
+      : {
+          id: session.id,
+          title: next.title,
+          link: session.link,
+          labelIds: next.own.map(label => label.id),
+          marks: next.marks,
+        }
   })
-  const now = await refresh($)
-  await syncTitles($, [own], now)
-  await loadSelf($)
 
-  return pick(now.labels, now.sessions.find(session => session.id === own.id)?.labelIds ?? [])
+  const title = withMarks(next.title, next.marks)
+
+  if (title !== session.title) {
+    const isRenamed = await callApp($, 'set_session_title', { session_id: session.id, title })
+
+    // The person may refuse the new title: the old marks are then still there to take off later.
+    if (isRenamed === undefined) {
+      await edit($, key, value => {
+        const held = asLabeled(value)
+
+        return held && { ...held, marks: next.oldMarks }
+      })
+    }
+  }
+  await refresh($)
+
+  return next.own
 }
 
 let seenTitle: string | undefined
 
 /**
- * The app may name a session after its labels were set, which drops the dots.
+ * The app may name a session after its labels were set, which drops the marks.
  * Runs once per new title, so that a title the person chose is not asked about again.
  */
 export async function followTitle($: EngineInterface): Promise<void> {
-  const now = await refresh($)
   const own = await loadSelf($)
+  // Another session may have changed the labels of this one from its pane.
+  const { sessions } = await refresh($)
 
-  if (own.title === seenTitle || !now.sessions.some(session => session.id === own.id)) {
+  if (own === undefined || own.title === seenTitle) {
     return
   }
-  await edit($, `${SESSION}${own.id}`, value => {
-    const held = asSession(value)
+  seenTitle = own.title
 
-    return held && { ...held, title: bareTitle(own.title), link: own.link }
-  })
-  await syncTitles($, [own], now)
-  seenTitle = (await loadSelf($)).title
+  if (sessions.some(session => session.id === own.id)) {
+    await setLabels($, own.id, ids => ids)
+    seenTitle = (await loadSelf($))?.title
+  }
 }
 
 /** The label of this name, created when there is none. */
-export async function ensureLabel(
-  $: EngineInterface,
-  name: string,
-): Promise<Label | undefined> {
+export async function ensureLabel($: EngineInterface, name: string): Promise<Label | undefined> {
   const id = crypto.randomUUID()
   await edit($, LABELS, value => withNewLabel(asLabels(value), name, id))
+  const { labels } = await refresh($)
 
-  return findByName((await refresh($)).labels, name)
+  return findByName(labels, name)
 }
 
-export async function renameLabel($: EngineInterface, id: string, name: string): Promise<void> {
-  await edit($, LABELS, value => withRenamedLabel(asLabels(value), id, name))
-  await refresh($)
+async function syncTitles($: EngineInterface, sessionIds: readonly string[]): Promise<void> {
+  for (const id of sessionIds) {
+    try {
+      await setLabels($, id, ids => ids)
+    } catch (error) {
+      // A deleted session has no title to bring in line: the others still do.
+      $.ui.log(String(error), { to: 'debug' })
+    }
+  }
 }
 
-async function sessionsWith($: EngineInterface, id: string): Promise<string[]> {
+async function sessionsWith($: EngineInterface, labelId: string): Promise<string[]> {
   const { sessions } = await refresh($)
 
-  return sessions.filter(session => session.labelIds.includes(id)).map(session => session.id)
+  return sessions.filter(session => session.labelIds.includes(labelId)).map(session => session.id)
 }
 
-export async function recolorLabel(
+export async function editLabel(
   $: EngineInterface,
   id: string,
-  color: LabelColor,
+  change: Partial<Omit<Label, 'id'>>,
 ): Promise<void> {
-  await edit($, LABELS, value =>
-    asLabels(value).map(label => (label.id === id ? { ...label, color } : label)),
-  )
-  await syncLabeledTitles($, await sessionsWith($, id))
+  await edit($, LABELS, value => withEditedLabel(asLabels(value), id, change))
+  await syncTitles($, await sessionsWith($, id))
 }
 
 export async function deleteLabel($: EngineInterface, id: string): Promise<void> {
   const affected = await sessionsWith($, id)
-
-  for (const sessionId of affected) {
-    await edit($, `${SESSION}${sessionId}`, value => {
-      const held = asSession(value)
-      const labelIds = (held?.labelIds ?? []).filter(one => one !== id)
-
-      return labelIds.length === 0 ? undefined : { ...held, labelIds }
-    })
-  }
   await edit($, LABELS, value => asLabels(value).filter(label => label.id !== id))
-  await syncLabeledTitles($, affected)
+  await syncTitles($, affected)
 }
 
 export async function setHasDots($: EngineInterface, hasDots: boolean): Promise<void> {
   await $.store.set(HAS_DOTS, hasDots)
   const { sessions } = await refresh($)
-  await syncLabeledTitles(
+  await syncTitles(
     $,
     sessions.map(session => session.id),
   )

@@ -1,5 +1,6 @@
 {
   "name": "session-labels",
+  "description": "Linear-style labels for your sessions in the Claude Code desktop app",
   "owner": { "name": "Charles Raimbault" },
   "plugins": [{ "name": "session-labels", "source": "./" }]
 }
