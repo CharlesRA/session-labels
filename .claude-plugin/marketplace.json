@@ -1,0 +1,5 @@
+{
+  "name": "session-labels",
+  "owner": { "name": "Charles Raimbault" },
+  "plugins": [{ "name": "session-labels", "source": "./" }]
+}
