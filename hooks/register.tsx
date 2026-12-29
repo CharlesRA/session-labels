@@ -182,7 +182,7 @@ function drawField(
   return (
     <Input
       key={`query-${round}`}
-      placeholder="Find or create a label"
+      placeholder="Pick or create a label"
       submitLabel="Add"
       autoFocus
       onInput={value => update($, picking, now => ({ ...now, query: value }))}
@@ -488,7 +488,7 @@ export const register: Register = on => {
     }
 
     return (
-      <Box flexDirection="column" gap="xs">
+      <Box flexDirection="column" gap="sm">
         <Box gap="sm" alignItems="center" justifyContent="space-between">
           {drawField($, ui, own.id, labels, pickingNow)}
           <Box gap="xs" alignItems="center">
@@ -499,8 +499,8 @@ export const register: Register = on => {
                 onPress: () => setEditing($, { at: 'band' }),
               })}
             {drawAction(ui, {
-              key: 'all',
-              label: 'All sessions',
+              key: 'find',
+              label: 'Find sessions',
               onPress: () => attempt($, () => openPane($)),
             })}
             {drawAction(ui, {
@@ -617,7 +617,7 @@ export const register: Register = on => {
             )
 
             return (
-              <Box key={`row-${row.id}`} flexDirection="column" gap="xs">
+              <Box key={`row-${row.id}`} flexDirection="column" gap="sm">
                 <Box gap="sm" alignItems="center" justifyContent="space-between">
                   <Box flexDirection="column" flexShrink={1}>
                     {link === undefined || isHere ? (

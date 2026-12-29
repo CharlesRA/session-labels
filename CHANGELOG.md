@@ -7,7 +7,7 @@
 - Change the color, the emoji or the name of a label from above the message box, with **Edit**.
 - A new label offers its colors as soon as you create it.
 - One editor for the message box and the pane. Type any emoji before the name to use it.
-- **Marks in titles** is now in **Edit labels**.
+- **All sessions** is now **Find sessions**, and **Marks in titles** is in **Edit labels**.
 
 ## 1.0.0
 

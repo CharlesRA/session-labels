@@ -57,7 +57,7 @@ To change a label later, press **Edit**, then the label:
 
 ### In the pane
 
-Type `/labels`, or press **+ Label** then **All sessions**.
+Type `/labels`, or press **+ Label** then **Find sessions**.
 
 - **Labeled** shows the sessions that carry a label, **All** shows every session that is not
   archived. The last active come first.

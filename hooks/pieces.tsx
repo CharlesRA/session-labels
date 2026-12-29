@@ -3,6 +3,9 @@ import type { ElementTable } from 'claude-code'
 import type { Label } from '../types'
 import { COLORS } from './labels'
 
+/** See-through: a border of this color keeps the room it takes, and nothing moves when it shows. */
+const CLEAR = '#0000'
+
 export type Ui = ElementTable<'desktop' | 'mobile' | 'vscode'>
 
 /** The dot or the emoji of a label. */
@@ -35,6 +38,8 @@ export const drawPill = (ui: Ui, { key, label, isOn, isTicked, count, onPress }:
     <Button key={key} label={label.name} plain onPress={() => void onPress()}>
       <Box
         paddingX="sm"
+        // Left out, the desktop app gives a bordered box the padding of a card.
+        paddingY={0}
         borderStyle="round"
         borderColor="promptBorder"
         backgroundColor={isOn ? 'promptBorder' : undefined}
@@ -81,7 +86,13 @@ export const drawChoice = (ui: Ui, { key, label, text, color, isOn, onPress }: C
 
   return (
     <Button key={key} label={label} plain onPress={() => void onPress()}>
-      <Box paddingX="xs" backgroundColor={isOn ? 'promptBorder' : undefined}>
+      <Box
+        paddingX="xs"
+        paddingY={0}
+        borderStyle="round"
+        borderColor={isOn ? 'promptBorder' : CLEAR}
+        backgroundColor={isOn ? 'promptBorder' : undefined}
+      >
         <Text color={color}>
           {text}
         </Text>
