@@ -3,7 +3,12 @@
 Linear-style labels for your sessions in the Claude Code desktop app. Label a session in one
 click, see its labels in the sidebar, and find it again among all the others.
 
-![The Labels pane: sessions with their state, last activity and labels](docs/pane.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pane-dark.png">
+  <img src="docs/pane-light.png" width="540" alt="The Labels pane: sessions with their state, last activity and labels">
+</picture>
+
+<sub>The images on this page are drawn from what the plugin displays, with made-up sessions. The app's own style differs a little.</sub>
 
 - **Label from anywhere.** Above the message box, in the pane, with `/label`, or by asking Claude.
 - **See labels in the sidebar.** Each label puts its color, or an emoji you choose, at the head
@@ -32,7 +37,10 @@ nothing in the terminal.
 
 ### Above the message box
 
-![The labels of a session above the message box, with the list open](docs/band.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/band-dark.png">
+  <img src="docs/band-light.png" width="720" alt="The labels of a session above the message box, with the list open">
+</picture>
 
 Press **+ Label**, then tick a label or type a new name to create one.
 
@@ -43,9 +51,14 @@ Type `/labels`, or press **+ Label** then **All sessions**.
 - **Labeled** shows the sessions that carry a label, **All** shows every session that is not
   archived. The last active come first.
 - Press labels to filter. With several, only the sessions that carry all of them stay.
-- Press **+ Label** on a row to label that session without opening it.
-- **Edit labels** renames, recolors or deletes a label, or gives it an emoji.
+- Press **+** on a row to label that session without opening it.
 - **Marks in titles** turns the dots and emojis off if you like your titles bare.
+- **Edit labels** renames, recolors or deletes a label, or gives it an emoji:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/edit-dark.png">
+  <img src="docs/edit-light.png" width="540" alt="The label editor: name, color and emoji">
+</picture>
 
 ### With a command
 

@@ -396,6 +396,38 @@ export const register: Register = on => {
     const rows = rowsOf({})
     const labeled = rowsOf({ tab: 'labeled', filter: [], search: '' })
     const edited = labels.find(label => label.id === now.editedId)
+
+    if (now.isEditing) {
+      return (
+        <Box flexDirection="column" gap="md">
+          <Box gap="sm" alignItems="center" justifyContent="space-between">
+            <Text dimColor>
+              {labels.length === 0 ? 'No labels left.' : 'Pick a label to change it.'}
+            </Text>
+            <Button
+              key="done"
+              label="Done"
+              variant="primary"
+              onPress={() => setView({ isEditing: false, editedId: null, isDeleting: false })}
+            />
+          </Box>
+          <Box gap="xs" flexWrap="wrap">
+            {labels.map(label => (
+              <Button
+                key={`edit-${label.id}`}
+                label={label.name}
+                dimColor={edited !== undefined && edited.id !== label.id}
+                onPress={() => setView({ editedId: label.id, isDeleting: false })}
+              >
+                {markOf(ui, label)} {label.name}
+              </Button>
+            ))}
+          </Box>
+          {edited !== undefined && drawEditor($, ui, edited, now.isDeleting)}
+        </Box>
+      )
+    }
+
     const status = (row: AppSession) =>
       row.isArchived ? { text: 'Archived', color: 'inactive' } : STATES[row.state ?? 'idle']
 
@@ -421,6 +453,9 @@ export const register: Register = on => {
             dimColor={now.tab !== 'all'}
             onPress={() => setView({ tab: 'all' })}
           />
+        </Box>
+
+        <Box gap="xs" flexWrap="wrap" alignItems="center">
           {labels.map(label => (
             <Button
               key={`filter-${label.id}`}
@@ -478,10 +513,12 @@ export const register: Register = on => {
                   </Box>
                   <Button
                     key={`label-${row.id}`}
-                    label={isPicking ? 'Done' : '+ Label'}
+                    label={isPicking ? 'Done' : `Label “${row.title}”`}
                     dimColor
                     onPress={() => setPicking($, isPicking ? null : 'pane', row.id)}
-                  />
+                  >
+                    {isPicking ? 'Done' : '+'}
+                  </Button>
                 </Box>
                 {isPicking && drawPicker($, ui, row.id, labels, row.labels, pickingNow)}
               </Box>
@@ -498,11 +535,9 @@ export const register: Register = on => {
           {labels.length > 0 && (
             <Button
               key="edit"
-              label={now.isEditing ? 'Done' : 'Edit labels'}
+              label="Edit labels"
               dimColor
-              onPress={() =>
-                setView({ isEditing: !now.isEditing, editedId: null, isDeleting: false })
-              }
+              onPress={() => setView({ isEditing: true, editedId: null, isDeleting: false })}
             />
           )}
           <Button
@@ -517,23 +552,6 @@ export const register: Register = on => {
             }
           />
         </Box>
-
-        {now.isEditing && (
-          <Box gap="xs" flexWrap="wrap">
-            {labels.map(label => (
-              <Button
-                key={`edit-${label.id}`}
-                label={label.name}
-                dimColor={edited !== undefined && edited.id !== label.id}
-                onPress={() => setView({ editedId: label.id, isDeleting: false })}
-              >
-                {markOf(ui, label)} {label.name}
-              </Button>
-            ))}
-          </Box>
-        )}
-
-        {now.isEditing && edited !== undefined && drawEditor($, ui, edited, now.isDeleting)}
       </Box>
     )
   })
